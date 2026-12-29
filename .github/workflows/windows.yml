@@ -34,4 +34,4 @@ jobs:
           $v=(Get-Content VERSION -Raw).Trim()
           if ((gh release list --json tagName | ConvertFrom-Json).tagName -contains "v$v") { exit 0 }
           7z a Output/FlashDrum-Portable-x64.zip ./dist/FlashDrumDesigner
-          gh release create "v$v" Output/FlashDrum* --target "$env:GITHUB_SHA" --title "Flash Drum Designer $v" --notes-file NOTES.md
+          gh release create "v$v" Output/FlashDrum-Setup-x64.exe Output/FlashDrum-Portable-x64.zip --target "$env:GITHUB_SHA" --title "Flash Drum Designer $v" --notes-file NOTES.md

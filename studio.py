@@ -93,7 +93,7 @@ class Studio(QDialog):
             for label,v in pairs:
                 self.fields[label]=QLineEdit(str(v))
                 form.addRow(label,self.fields[label])
-        fields(feed,[('Drum K',368),('Absolute bar',1),('Feed K',330),('Feed vapor fraction',0),('Target kW or V/F',0),('Interactions','')])
+        fields(feed,[('Drum K',368),('Absolute bar',1.01325),('Feed K',330),('Feed vapor fraction',0),('Target kW or V/F',0),('Interactions','')])
         feed.addWidget(QLabel('Binary inputs separated by spaces • Wilson Λ12 Λ21   |   NRTL τ12 τ21 α   |   UNIQUAC τ12 τ21 r1 r2 q1 q2'))
         size=page('Vessel')
         size.addWidget(QLabel('Uses orientation, K, level, surge and margins from the main window. Enter outlet densities at the solved conditions.'))
@@ -155,7 +155,7 @@ class Studio(QDialog):
         for r in cases[name]:add(self.grid,r)
         self.model.setCurrentText(['Raoult','Fixed K','Fixed K','Three phases'][self.preset.currentIndex()])
         self.mode.setCurrentIndex(0)
-        for k,v in zip(list(self.fields)[:5],[(368,1,330,0,0),(323.15,2,323.15,0,0),(353.15,1.1,353.15,0,0),(300,1,300,0,0)][self.preset.currentIndex()]):self.fields[k].setText(str(v))
+        for k,v in zip(list(self.fields)[:5],[(368,1.01325,330,0,0),(323.15,2,323.15,0,0),(353.15,1.1,353.15,0,0),(300,1.01325,300,0,0)][self.preset.currentIndex()]):self.fields[k].setText(str(v))
         self.tabs.setCurrentIndex(0)
 
     def data(self):

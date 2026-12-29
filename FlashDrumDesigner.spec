@@ -7,7 +7,7 @@ from PyInstaller.utils.hooks import collect_submodules
 
 project_root = Path(SPECPATH)
 icon_path = project_root / "assets" / "icon.ico"
-datas = []
+datas = [(str(project_root / "compounds.sqlite"), ".")]
 
 if icon_path.is_file():
     datas.append((str(icon_path), "assets"))

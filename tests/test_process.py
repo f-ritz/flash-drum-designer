@@ -27,3 +27,27 @@ def test_models(m):
     params={'NRTL':'0 0 .3','Wilson':'1 1','UNIQUAC':'1 1 1 1 1 1'}.get(m,'')
     t,b,x,y,q=solve(demo,m,params,368,1,'TP',0,330,0)
     assert 0<b<1 and np.allclose(b*y+(1-b)*x,.5)
+
+def test_three_phase_balance():
+    z=np.array([.4,.3,.3])
+    k=np.array([.125,8.,1.])
+    d=np.array([.125,1.,8.])
+    b,x,y,h,u=three(z,k,d)
+    assert np.allclose((1-b-h)*x+b*y+h*u,z)
+    assert np.allclose([sum(phase) for phase in (x,y,u)],1)
+    with pytest.raises(ValueError):three(z,k,k)
+
+def test_switch_and_invalidation():
+    from app import QApplication,FlashDrumWindow
+    app=QApplication.instance() or QApplication([])
+    window=FlashDrumWindow()
+    window._on_calculate()
+    original=window._last_inputs
+    window.unit_system.setCurrentIndex(1)
+    assert window._last_result is None and not window.export_button.isEnabled()
+    for index in (1,0):
+        window.unit_system.setCurrentIndex(index)
+        new=window._build_inputs()
+        for name in ('vapor_mass_flow_kg_s','liquid_mass_flow_kg_s','vapor_density_kg_m3','liquid_density_kg_m3','pressure_bar_gauge'):
+            assert getattr(new,name)==pytest.approx(getattr(original,name),rel=1e-7)
+    window.close()

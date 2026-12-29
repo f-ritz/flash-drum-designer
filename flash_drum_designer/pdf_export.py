@@ -169,8 +169,8 @@ def _build_vessel_drawing(inputs: FlashDrumInputs, result: FlashDrumResult) -> D
             strokeDashArray=[4, 3],
         )
         title = String(width / 2, height - 10, "Horizontal drum", textAnchor="middle", fontSize=9)
-        d_label = String(origin_x + vessel_width / 2, origin_y - 12, f"D = {result.diameter_m:.3f} m", textAnchor="middle", fontSize=8)
-        l_label = String(origin_x - 8, origin_y + vessel_height / 2, f"L = {result.axial_length_m:.3f} m", textAnchor="end", fontSize=8)
+        d_label = String(origin_x + vessel_width / 2, origin_y - 12, f"L = {result.axial_length_m:.3f} m", textAnchor="middle", fontSize=8)
+        l_label = String(origin_x - 8, origin_y + vessel_height / 2, f"D = {result.diameter_m:.3f} m", textAnchor="end", fontSize=8)
         note = String(
             origin_x + vessel_width + 8,
             origin_y + liquid_height / 2,
