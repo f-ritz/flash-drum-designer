@@ -43,7 +43,14 @@ class FlashDrumInputs:
     margin: float = 1.20
     vertical_vapor_disengagement_ratio: float = 0.75
 
+    level: float = .5
+    surge_seconds: float = 0.
+
     def __post_init__(self) -> None:
+        if any(isinstance(v,(float,int)) and not math.isfinite(v) for v in vars(self).values()):
+            raise ValueError("Use finite inputs.")
+        if not .05 <= self.level <= .95 or self.surge_seconds < 0:
+            raise ValueError("Level must be 5–95% and surge time nonnegative.")
         if self.vapor_mass_flow_kg_s <= 0:
             raise ValueError("Vapor mass flow must be greater than zero.")
         if self.liquid_mass_flow_kg_s <= 0:
@@ -136,11 +143,16 @@ class FlashDrumResult:
         return self.axial_length_m / self.diameter_m
 
 
+def area_fraction(level):
+    a = math.acos(1-2*level)
+    return (a-math.sin(a)*math.cos(a))/math.pi
+
+
 def _vapor_area_fraction(inputs: FlashDrumInputs) -> float:
     """Horizontal drums use half the cross-section for vapor at 50% liquid level."""
     if inputs.orientation is DrumOrientation.VERTICAL:
         return 1.0
-    return 1 - DEFAULT_LIQUID_LEVEL_FRACTION
+    return 1 - area_fraction(inputs.level)
 
 
 def _diameter_from_vapor(vapor_flow_m3_s: float, max_vapor_velocity: float, inputs: FlashDrumInputs) -> float:
@@ -150,8 +162,8 @@ def _diameter_from_vapor(vapor_flow_m3_s: float, max_vapor_velocity: float, inpu
 
 
 def _diameter_from_liquid(liquid_flow_m3_s: float, inputs: FlashDrumInputs) -> float:
-    liquid_holdup_volume = liquid_flow_m3_s * inputs.residence_time_min * 60
-    total_volume_required = liquid_holdup_volume / DEFAULT_LIQUID_LEVEL_FRACTION
+    liquid_holdup_volume = liquid_flow_m3_s * (inputs.residence_time_min * 60 + inputs.surge_seconds)
+    total_volume_required = liquid_holdup_volume / (inputs.level if inputs.orientation is DrumOrientation.VERTICAL else area_fraction(inputs.level))
     return (4 * total_volume_required / (math.pi * inputs.l_over_d)) ** (1 / 3)
 
 
@@ -179,14 +191,14 @@ def size_flash_drum(inputs: FlashDrumInputs) -> FlashDrumResult:
 
     diameter_m = max(diameter_from_vapor, diameter_from_liquid)
     axial_length_m = inputs.l_over_d * diameter_m
-    liquid_holdup_volume = liquid_flow_m3_s * inputs.residence_time_min * 60
+    liquid_holdup_volume = liquid_flow_m3_s * (inputs.residence_time_min * 60 + inputs.surge_seconds)
     liquid_height_m = liquid_holdup_volume / (math.pi * diameter_m**2 / 4)
 
     minimum_vertical_height_m: float | None = None
     height_governed = False
 
     if inputs.orientation is DrumOrientation.VERTICAL:
-        minimum_vertical_height_m = liquid_height_m + inputs.vertical_vapor_disengagement_ratio * diameter_m
+        minimum_vertical_height_m = inputs.vertical_vapor_disengagement_ratio * diameter_m / (1-inputs.level)
         if minimum_vertical_height_m > axial_length_m:
             axial_length_m = minimum_vertical_height_m
             height_governed = True
@@ -215,8 +227,8 @@ def size_flash_drum(inputs: FlashDrumInputs) -> FlashDrumResult:
         governing_criterion=governing_criterion,
         k_factor_used=k_factor_used,
         k_factor_source=k_factor_source,
-        liquid_height_m=liquid_height_m,
-        liquid_level_fraction=DEFAULT_LIQUID_LEVEL_FRACTION,
+        liquid_height_m=inputs.level * (axial_length_m if inputs.orientation is DrumOrientation.VERTICAL else diameter_m),
+        liquid_level_fraction=inputs.level,
         minimum_vertical_height_m=minimum_vertical_height_m,
         height_governed=height_governed,
     )
@@ -286,10 +298,10 @@ def format_result(
         f"  Vapor density       : {vapor_density:.2f} {density_unit}",
         f"  Liquid density      : {liquid_density:.2f} {density_unit}",
         f"  Residence time      : {inputs.residence_time_min:.1f} min",
-        f"  Liquid level        : {DEFAULT_LIQUID_LEVEL_FRACTION:.0%} (half-full)",
+        f"  Liquid level        : {inputs.level:.0%} {'(half-full)' if inputs.level==.5 else ''}",
         f"  K-factor            : {result.k_factor_used:.4f} m/s ({result.k_factor_source})",
         f"  {'L/D' if inputs.orientation is DrumOrientation.HORIZONTAL else 'H/D'} ratio           : {inputs.l_over_d:.2f}",
-        f"  Vapor area margin   : {inputs.margin:.0%}",
+        f"  Vapor area margin   : {inputs.margin-1:.0%}",
     ]
     if pressure_line:
         lines.append(pressure_line)

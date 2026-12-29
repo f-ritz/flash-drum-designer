@@ -2,3 +2,6 @@ PySide6>=6.6.0
 pytest>=8.0.0
 reportlab>=4.0.0
 pyinstaller>=6.0.0
+numpy
+scipy
+chemicals==1.3.3

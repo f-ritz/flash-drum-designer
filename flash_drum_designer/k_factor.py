@@ -262,6 +262,8 @@ def resolve_k_factor(
     applicability = ""
 
     if use_gpsa:
+        if pressure_bar_gauge is not None and pressure_bar_gauge > 105:
+            raise ValueError("Above table range. Supply a verified manual K.")
         if pressure_bar_gauge is None:
             raise ValueError("Gauge pressure is required when GPSA K-factor lookup is enabled.")
         lookup_pressure, applicability = resolve_gpsa_lookup_pressure(

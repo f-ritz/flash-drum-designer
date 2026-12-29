@@ -1,0 +1,37 @@
+name: Windows
+on:
+  push:
+    branches: [main]
+    paths: [VERSION, .github/workflows/windows.yml, '**.py', setup.iss]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - run: python build_catalog.py
+      - run: python -m pytest -q
+      - run: python app.py --smoke
+      - run: python -m PyInstaller --noconfirm --windowed --onedir --name FlashDrumDesigner --icon assets/icon.ico --add-data "assets/icon.ico:assets" --add-data "compounds.sqlite:." --collect-submodules reportlab.graphics app.py
+      - run: '& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" setup.iss'
+      - name: Test installed executable
+        run: |
+          $p=Start-Process Output\FlashDrum-Setup-x64.exe -ArgumentList '/VERYSILENT /NORESTART' -Wait -PassThru
+          if ($p.ExitCode) { throw 'Install failed' }
+          $p=Start-Process "$env:LOCALAPPDATA\Programs\Flash Drum Designer\FlashDrumDesigner.exe" -ArgumentList '--smoke' -PassThru
+          if (!$p.WaitForExit(90000) -or $p.ExitCode -ne 0) { throw 'Installed smoke failed' }
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v=(Get-Content VERSION -Raw).Trim()
+          if ((gh release list --json tagName | ConvertFrom-Json).tagName -contains "v$v") { exit 0 }
+          7z a Output/FlashDrum-Portable-x64.zip ./dist/FlashDrumDesigner
+          gh release create "v$v" Output/FlashDrum* --target "$env:GITHUB_SHA" --title "Flash Drum Designer $v" --notes-file NOTES.md

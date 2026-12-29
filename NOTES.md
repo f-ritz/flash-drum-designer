@@ -1,0 +1,1 @@
+Adds a simulation workspace, searchable feed grid, equilibrium and energy calculations, rating, sensitivity plots, staged separation and textbook comparisons. Fixes liquid geometry and unit switching. Three-phase studies use supplied partition ratios. See README for assumptions.

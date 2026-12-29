@@ -59,7 +59,7 @@ def _input_rows(inputs: FlashDrumInputs, unit_system: UnitSystem) -> list[tuple[
         [
             ("Orientation", inputs.orientation.value.capitalize()),
             ("Residence time", f"{inputs.residence_time_min:.1f} min"),
-            ("Liquid level (design)", f"{DEFAULT_LIQUID_LEVEL_FRACTION:.0%} (half-full)"),
+            ("Liquid level (design)", f"{inputs.level:.0%}"),
             ("K-factor", f"{inputs.effective_k_factor:.4f} m/s"),
             ("K-factor source", inputs.k_factor_source),
             (
@@ -67,7 +67,8 @@ def _input_rows(inputs: FlashDrumInputs, unit_system: UnitSystem) -> list[tuple[
                 inputs.k_factor_applicability if inputs.use_gpsa_k_factor else "Manual entry",
             ),
             (axial_label, f"{inputs.l_over_d:.2f}"),
-            ("Vapor area margin", f"{inputs.margin:.0%}"),
+            ("Additional surge (s)", str(inputs.surge_seconds)),
+            ("Vapor area margin", f"{inputs.margin-1:.0%}"),
             ("Demister", "Yes" if inputs.has_demister else "No"),
             ("Service type", inputs.service_type.value.replace("_", " ")),
         ]
@@ -148,7 +149,7 @@ def _build_vessel_drawing(inputs: FlashDrumInputs, result: FlashDrumResult) -> D
         vessel_height = 70
         origin_x = margin
         origin_y = 30
-        liquid_height = vessel_height * DEFAULT_LIQUID_LEVEL_FRACTION
+        liquid_height = vessel_height * inputs.level
 
         vessel = Rect(origin_x, origin_y, vessel_width, vessel_height, strokeColor=VESSEL_STROKE, fillColor=None)
         liquid = Rect(
@@ -167,7 +168,7 @@ def _build_vessel_drawing(inputs: FlashDrumInputs, result: FlashDrumResult) -> D
             strokeColor=VESSEL_STROKE,
             strokeDashArray=[4, 3],
         )
-        title = String(width / 2, height - 10, "Horizontal drum — 50% liquid level", textAnchor="middle", fontSize=9)
+        title = String(width / 2, height - 10, "Horizontal drum", textAnchor="middle", fontSize=9)
         d_label = String(origin_x + vessel_width / 2, origin_y - 12, f"D = {result.diameter_m:.3f} m", textAnchor="middle", fontSize=8)
         l_label = String(origin_x - 8, origin_y + vessel_height / 2, f"L = {result.axial_length_m:.3f} m", textAnchor="end", fontSize=8)
         note = String(
@@ -192,7 +193,7 @@ def _build_vessel_drawing(inputs: FlashDrumInputs, result: FlashDrumResult) -> D
     vessel_height = height - 50
     origin_x = (width - vessel_width) / 2
     origin_y = 25
-    liquid_height = vessel_height * DEFAULT_LIQUID_LEVEL_FRACTION
+    liquid_height = vessel_height * inputs.level
 
     vessel = Rect(origin_x, origin_y, vessel_width, vessel_height, strokeColor=VESSEL_STROKE, fillColor=None)
     liquid = Rect(
@@ -211,13 +212,13 @@ def _build_vessel_drawing(inputs: FlashDrumInputs, result: FlashDrumResult) -> D
         strokeColor=VESSEL_STROKE,
         strokeDashArray=[4, 3],
     )
-    title = String(width / 2, height - 10, "Vertical drum — 50% liquid volume", textAnchor="middle", fontSize=9)
+    title = String(width / 2, height - 10, "Vertical drum", textAnchor="middle", fontSize=9)
     d_label = String(origin_x + vessel_width / 2, origin_y - 12, f"D = {result.diameter_m:.3f} m", textAnchor="middle", fontSize=8)
     h_label = String(origin_x + vessel_width + 10, origin_y + vessel_height / 2, f"H = {result.axial_length_m:.3f} m", fontSize=8)
     level_label = String(
         origin_x - 10,
         origin_y + liquid_height,
-        "50% level",
+        f"{inputs.level:.0%} level",
         textAnchor="end",
         fontSize=8,
         fillColor=LIGHT_TEXT,
@@ -297,8 +298,8 @@ def export_result_pdf(
         ),
         Paragraph(
             "Design basis: outlet stream properties with no heat duty. "
-            f"Liquid level is fixed at <b>{DEFAULT_LIQUID_LEVEL_FRACTION:.0%}</b> "
-            "(half-full) for holdup and horizontal vapor-area calculations.",
+            f"Liquid level is fixed at <b>{inputs.level:.0%}</b> "
+            "for holdup and horizontal vapor-area calculations.",
             note_style,
         ),
         _styled_table(_input_rows(inputs, unit_system), "Inputs"),

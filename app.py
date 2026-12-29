@@ -82,6 +82,12 @@ class FlashDrumWindow(QMainWindow):
         self._last_pdf_path: Path | None = None
         self._block_k_updates = False
         self._build_ui()
+        for box in self.findChildren(QDoubleSpinBox):
+            box.valueChanged.connect(self.clear_output)
+        for box in self.findChildren(QComboBox):
+            box.currentIndexChanged.connect(self.clear_output)
+        self.has_demister.toggled.connect(self.clear_output)
+        self.k_factor.valueChanged.connect(self._refresh_k_factor_preview)
         self._update_unit_labels()
         self._update_k_factor_controls()
 
@@ -103,12 +109,8 @@ class FlashDrumWindow(QMainWindow):
         subtitle_text = (
             "Preliminary sizing for isenthalpic FLASH2 separators. Outlet vapor and liquid "
             "stream data define the design basis — no heat duty is modeled. "
-            "Liquid level is fixed at 50% (half-full)."
+            "Check the vertical mesh-pad K basis before applying it to other configurations."
         )
-        if is_frozen():
-            subtitle_text += (
-                " PDF reports are saved automatically in the same folder as this application."
-            )
         subtitle = QLabel(subtitle_text)
         subtitle.setObjectName("subtitleLabel")
         subtitle.setWordWrap(True)
@@ -136,7 +138,7 @@ class FlashDrumWindow(QMainWindow):
         self.unit_system = QComboBox()
         self.unit_system.addItem("SI (kg/s, kg/m³, bar g)", UnitSystem.SI.value)
         self.unit_system.addItem("US Customary (lb/hr, lb/ft³, psig)", UnitSystem.IMPERIAL.value)
-        self.unit_system.currentIndexChanged.connect(self._update_unit_labels)
+        self.unit_system.currentIndexChanged.connect(self.switch_units)
 
         self.orientation = QComboBox()
         self.orientation.addItem("Horizontal", DrumOrientation.HORIZONTAL.value)
@@ -247,7 +249,14 @@ class FlashDrumWindow(QMainWindow):
         design_form.addRow("Service type", self.service_type)
         design_form.addRow(self.has_demister)
         design_form.addRow(self.l_over_d_label, self.l_over_d)
-        design_form.addRow("Vapor area margin", self.margin)
+        design_form.addRow("Vapor area multiplier", self.margin)
+        self.level = self._spinbox(5,95,1,50)
+        self.surge = self._spinbox(0,3600,1,0)
+        design_form.addRow("Liquid depth (%)", self.level)
+        design_form.addRow("Additional surge (s)",self.surge)
+        launch = QPushButton("Simulation and textbook examples")
+        launch.clicked.connect(self.launch)
+        root.insertWidget(1,launch)
         left_column.addWidget(design_group)
 
         button_row = QHBoxLayout()
@@ -264,11 +273,9 @@ class FlashDrumWindow(QMainWindow):
         self.calculate_button.setMinimumWidth(140)
         button_row.addWidget(self.calculate_button)
 
-        self.export_button = QPushButton("Save PDF Again" if is_frozen() else "Export PDF")
+        self.export_button = QPushButton("Export PDF")
         self.export_button.clicked.connect(self._on_export_pdf)
         self.export_button.setEnabled(False)
-        if is_frozen():
-            self.export_button.setToolTip("Save another PDF copy next to the executable.")
         button_row.addWidget(self.export_button)
 
         self.reset_button = QPushButton("Reset Defaults")
@@ -297,7 +304,7 @@ class FlashDrumWindow(QMainWindow):
     ) -> QDoubleSpinBox:
         spinbox = QDoubleSpinBox()
         spinbox.setRange(minimum, maximum)
-        spinbox.setDecimals(decimals)
+        spinbox.setDecimals(max(8,decimals))
         spinbox.setValue(default)
         spinbox.setMinimumWidth(180)
         spinbox.setButtonSymbols(QDoubleSpinBox.ButtonSymbols.NoButtons)
@@ -399,6 +406,22 @@ class FlashDrumWindow(QMainWindow):
         else:
             self.k_factor_preview.setText(f"{effective_k:.4f} m/s\n{source}")
 
+    def clear_output(self):
+        self._last_inputs = self._last_result = self._last_pdf_path = None
+        self.results_view.clear()
+        self.export_button.setEnabled(False)
+
+    def switch_units(self):
+        from flash_drum_designer.units import kg_s_to_lb_hr, kg_m3_to_lb_ft3
+        us = self._current_unit_system() is UnitSystem.IMPERIAL
+        for box, conversion, limit in [(self.vapor_mass, kg_s_to_lb_hr, 1e6),(self.liquid_mass, kg_s_to_lb_hr, 1e6),
+                (self.vapor_density, kg_m3_to_lb_ft3, 5000),(self.liquid_density, kg_m3_to_lb_ft3, 5000),
+                (self.pressure, bar_gauge_to_psig, 5000)]:
+            value = box.value()
+            box.setMaximum(conversion(limit) if us else limit)
+            box.setValue(value * conversion(1) if us else value / conversion(1))
+        self._update_unit_labels()
+
     def _update_unit_labels(self) -> None:
         orientation = self._current_orientation()
         if self._current_unit_system() is UnitSystem.IMPERIAL:
@@ -417,6 +440,11 @@ class FlashDrumWindow(QMainWindow):
         self.l_over_d_label.setText("H/D ratio" if orientation is DrumOrientation.VERTICAL else "L/D ratio")
         self._refresh_k_factor_preview()
 
+    def launch(self):
+        from studio import Studio
+        self.study = Studio(self)
+        self.study.show()
+
     def _apply_example(self, example: FlashDrumExample) -> None:
         self._block_k_updates = True
 
@@ -433,6 +461,8 @@ class FlashDrumWindow(QMainWindow):
             self.vapor_density.setValue(example.vapor_density_kg_m3)
             self.liquid_density.setValue(example.liquid_density_kg_m3)
 
+        self.level.setValue(50)
+        self.surge.setValue(0)
         self.residence_time.setValue(example.residence_time_min)
         _set_combo_enum(self.k_factor_mode, KFactorMode.GPSA)
         _set_combo_enum(self.pressure_relation, PressureRelation.AT)
@@ -463,6 +493,8 @@ class FlashDrumWindow(QMainWindow):
         self.liquid_mass.setValue(3.267)
         self.vapor_density.setValue(79.42)
         self.liquid_density.setValue(843.58)
+        self.level.setValue(50)
+        self.surge.setValue(0)
         self.residence_time.setValue(5.0)
         _set_combo_enum(self.k_factor_mode, KFactorMode.GPSA)
         self.gpsa_pressure_preset.setCurrentIndex(1)
@@ -514,7 +546,7 @@ class FlashDrumWindow(QMainWindow):
             service_type=_enum_from_combo(self.service_type, ServiceType),
             has_demister=self.has_demister.isChecked(),
             l_over_d=self.l_over_d.value(),
-            margin=self.margin.value(),
+            margin=self.margin.value(), level=self.level.value()/100, surge_seconds=self.surge.value(),
         )
 
     def _on_calculate(self) -> None:
@@ -534,10 +566,6 @@ class FlashDrumWindow(QMainWindow):
             QMessageBox.critical(self, "Display Error", str(exc))
             return
 
-        if is_frozen():
-            pdf_path = self._save_pdf_report()
-            if pdf_path is not None:
-                self._notify_pdf_saved(pdf_path)
 
     def _show_results(self, inputs: FlashDrumInputs, result: FlashDrumResult) -> None:
         text = format_result(inputs, result, unit_system=self._current_unit_system())
@@ -549,8 +577,6 @@ class FlashDrumWindow(QMainWindow):
         if self._last_inputs is None:
             return None
 
-        if is_frozen():
-            return build_default_pdf_path(self._last_inputs.orientation.value)
 
         default_name = f"flash_drum_{self._last_inputs.orientation.value}_sizing.pdf"
         file_path, _ = QFileDialog.getSaveFileName(
@@ -607,10 +633,7 @@ class FlashDrumWindow(QMainWindow):
         if pdf_path is None:
             return
 
-        if is_frozen():
-            self._notify_pdf_saved(pdf_path)
-        else:
-            QMessageBox.information(self, "Export Complete", f"PDF report saved to:\n{pdf_path}")
+        QMessageBox.information(self, "Export Complete", f"PDF report saved to:\n{pdf_path}")
 
     def _assign_button_roles(self) -> None:
         self.load_example_button.setObjectName("secondaryButton")
@@ -633,6 +656,10 @@ def main() -> int:
     icon_path = get_icon_path()
     if icon_path is not None:
         window.setWindowIcon(QIcon(str(icon_path)))
+    if "--smoke" in sys.argv:
+        window.launch()
+        window.study.smoke()
+        return 0
     window.show()
     return app.exec()
 
