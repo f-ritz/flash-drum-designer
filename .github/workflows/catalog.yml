@@ -17,6 +17,10 @@ jobs:
       - run: python build_catalog.py
       - shell: python
         run: |
+          import sys,os,chemicals,pathlib
+          sys.path.insert(0,os.getcwd())
+          for f in pathlib.Path(chemicals.__file__).parent.rglob("*oback*.tsv"):
+              with f.open(encoding="utf8") as fp:print("EXAMPLE",f,fp.readline(),fp.readline())
           import catalog
           for q in ('water','ethanol','benzene','toluene','methane'):
               print('EXAMPLE',catalog.feed_row(catalog.search(q)[0]))
