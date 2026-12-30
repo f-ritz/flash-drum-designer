@@ -18,8 +18,8 @@ def build():
         CREATE TABLE attribution(source TEXT, license TEXT);
     ''')
     conn.execute('INSERT INTO attribution VALUES (?,?)', ('chemicals '+dist.version+' by Caleb Bell and contributors, https://github.com/CalebBell/chemicals. Adapted identifier tables.',license_path.read_text(encoding='utf8')))
-    for suffix in ['example user db','pubchem small','pubchem large','Inorganic db']:
-        path=base/((suffix if suffix=='Inorganic db' else 'chemical identifiers '+suffix)+'.tsv')
+    for suffix in ['example user db','pubchem small','pubchem large','Inorganic db','Cation db','Anion db']:
+        path=base/((suffix if suffix.endswith(' db') and suffix!='example user db' else 'chemical identifiers '+suffix)+'.tsv')
         with path.open(encoding='utf8') as stream:
             for line in stream:
                 r=line.rstrip('\r\n').split('\t')
@@ -39,6 +39,8 @@ def build():
     count=conn.execute('SELECT count(*) FROM compounds').fetchone()[0]
     print(count,'unique CAS records')
     assert count>70000
+    from property_build import enrich
+    enrich(conn,base.parent)
     conn.commit()
     conn.close()
     temp.replace(DB)
