@@ -51,3 +51,29 @@ def test_switch_and_invalidation():
         for name in ('vapor_mass_flow_kg_s','liquid_mass_flow_kg_s','vapor_density_kg_m3','liquid_density_kg_m3','pressure_bar_gauge'):
             assert getattr(new,name)==pytest.approx(getattr(original,name),rel=1e-7)
     window.close()
+
+def test_catalog():
+    import catalog
+    for cas,tb in [('64-17-5',351.5),('71-43-2',353.25),('108-88-3',383.75)]:
+        r=catalog.search(cas)[0]
+        assert r['cas']==cas
+        p=catalog.properties(cas)
+        assert p['Pc']>10 and p['Tc']>tb
+        assert 10**(p['A']-p['B']/(tb-273.15+p['C']))==pytest.approx(760,rel=.04)
+        assert p['Cpl']>50
+    assert catalog.properties('missing')=={}
+
+def test_no_heat():
+    rows=[list(r) for r in demo]
+    rows[0][6]=0
+    assert solve(rows,'Raoult','',368,1,'TP',0,330,0)[-1] is None
+    with pytest.raises(ValueError):solve(rows,'Raoult','',368,1,'Duty',1,330,0)
+
+def test_estimated_heat_and_range():
+    import catalog
+    p={'Tc':500,'Pc':35,'omega':.2,'Cpg':100}
+    values=catalog.estimates(p,350)
+    assert 100<values['Cp']<250 and 15000<values['ΔHvap']<50000
+    with pytest.raises(ValueError):catalog.estimates(p,500)
+    rows=[r+[350,375] for r in demo]
+    with pytest.raises(ValueError):solve(rows,'Raoult','',390,1,'TP',0,330,0)

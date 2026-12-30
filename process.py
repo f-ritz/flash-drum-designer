@@ -34,7 +34,9 @@ def three(z,k,d):
 def fluid(rows,model,P,params):
     names=[r[0] for r in rows]
     props='\n'.join(' '.join([r[0],*map(str,r[3:11])]) for r in rows)
-    return Fluid(dict(Model=model,Pressure=P,Properties=props,Interactions=params),names)
+    w=Fluid(dict(Model=model,Pressure=P,Properties=props,Interactions=params),names)
+    w.bounds=[r[13:15] for r in rows if len(r)>=15 and r[13]>0]
+    return w
 
 
 def solve(rows,model,params,T,P,mode,target,tin,quality):
@@ -45,13 +47,15 @@ def solve(rows,model,params,T,P,mode,target,tin,quality):
         check(mode=='TP','Fixed ratios support TP only')
         return T,*split(z,[r[11] for r in rows]),None
     w=fluid(rows,model,P,params)
-    check(min(w.cp)>0 and min(w.hv)>0,'Enter positive Cp and latent heat')
+    check(mode in ("TP","Adiabatic","Duty","Bubble","Dew","V/F"),"Unsupported flash mode")
+    energy=min(w.cp)>0 and min(w.hv)>0
+    check(energy or mode not in ('Adiabatic','Duty'),'Energy solve requires Cp and latent heat for every component')
     def state(t):
         if not w.cubic:
             check(min(t-273.15+w.C)>0 and t<min(w.data[:,5]),'Check Antoine range and critical temperature')
         v,x,y=w.flash(t,z)
         q=(w.H(t,z,False)+v*(y@w.hv)-w.H(tin,z,False)-quality*(z@w.hv))*sum(f)/3600
-        return t,v,x,y,q
+        return t,v,x,y,q if energy else None
     if mode=='TP':return state(T)
     if mode in ('Bubble','Dew'):
         t=w.point(z,mode=='Dew')
@@ -99,6 +103,7 @@ def train(rows,model,params,tin,quality,steps,recycle):
     hback=0
     cp=np.array([r[6] for r in rows])
     hv=np.array([r[7] for r in rows])
+    check(min(cp)>0 and min(hv)>0,"Train requires Cp and latent heat for all components")
     hfeed=fresh@(cp*(tin-298.15)+quality*hv)
     for iteration in range(200):
         flow=fresh+back

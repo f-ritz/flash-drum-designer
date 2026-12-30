@@ -1,7 +1,7 @@
 [Setup]
 AppId=FritzWolfram.FlashDrumDesigner
 AppName=Flash Drum Designer
-AppVersion=3.0.0
+AppVersion=3.1.0
 AppPublisher=Fritz Wolfram
 DefaultDirName={localappdata}\Programs\Flash Drum Designer
 PrivilegesRequired=lowest

@@ -60,26 +60,49 @@ class Studio(QDialog):
             tabs.addTab(w,title)
             return QVBoxLayout(w)
         feed=page('Feed')
-        feed.addWidget(QLabel('Enter component flows in kmol/h. Search by name, formula or CAS. Catalog supplies identity and MW only.'))
+        feed.addWidget(QLabel('Enter component flows in kmol/h. Search by name, formula or CAS. Available properties load automatically. Select a match to inspect its data.'))
         h=bar(feed)
         query=QLineEdit()
         hits=QComboBox()
-        hits.setMinimumWidth(350)
+        hits.setMinimumWidth(275)
+        hits.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         h.addWidget(query)
         h.addWidget(hits)
         def search():
             hits.clear()
-            for r in catalog.search(query.text()):hits.addItem(r['name']+' • '+r['cas'],r)
+            for r in catalog.search(query.text()):hits.addItem(r['name']+' • '+r['cas']+'   '+(r['flags'] or 'Partial or identity only'),r)
         button(h,'Search',search)
         def insert():
             r=hits.currentData()
-            if r:add(self.grid,[r['name'].replace(' ','_'),1,r['mw']])
+            if r:add(self.grid,catalog.feed_row(r))
         button(h,'Add chemical',insert)
+        def inspect():
+            r=hits.currentData()
+            check(r,'Search and select a chemical first')
+            self.inspect(r['cas'])
+        button(h,'Properties',inspect)
+        h=bar(feed)
         button(h,'Blank row',lambda:add(self.grid,[]))
-        self.grid=table(['Chemical','kmol/h','MW','A','B','C','Cp','ΔHvap','Tc K','Pc bar','ω','K','D'])
+        self.grid=table(['Chemical','kmol/h','MW','A','B','C','Cp','ΔHvap','Tc K','Pc bar','ω','K','D','Min K','Max K','CAS','Basis'])
         button(h,'Delete row',lambda:self.grid.removeRow(self.grid.currentRow()))
         feed.addWidget(self.grid)
-        for msg in ['Fixed K uses y/x. For three phases also enter D = x₂/x₁.','Other models require A–ω. Antoine uses mmHg and °C. Cp in J/mol/K and latent heat in J/mol.','Check coefficient ranges independently. Energy uses constant Cp and latent heat for all models.']:
+        def estimate_heat():
+            i=self.grid.currentRow()
+            check(i>=0,'Select a catalog row in the feed first')
+            data=read(self.grid)[i]
+            t=float(self.fields['Drum K'].text())
+            dat=catalog.properties(data[15])
+            values=catalog.estimates(dat,t)
+            updated=[]
+            for col,label in [(6,'Cp'),(7,'ΔHvap')]:
+                if not data[col] and label in values:
+                    self.grid.setItem(i,col,QTableWidgetItem(str(values[label])))
+                    updated.append(label)
+            check(updated,'No applicable estimates for empty cells. Enter missing data manually.')
+            self.grid.setItem(i,16,QTableWidgetItem('Estimated '+', '.join(updated)+f' at {t:g} K'))
+            QMessageBox.information(self,'Screening estimates','Filled '+', '.join(updated)+f' at {t:g} K. Values stay fixed until manually cleared. Check the reference temperature before changing conditions.')
+        button(h,'Estimate missing heat data',estimate_heat)
+        for msg in ['Fixed K uses y/x. For three phases also enter D = x₂/x₁.','Raoult uses A–C. Cubic EOS uses Tc, Pc and ω. Antoine uses mmHg and °C. Cp in J/mol/K and latent heat in J/mol.','Check coefficient ranges independently. Energy uses constant Cp and latent heat for all models.']:
             feed.addWidget(QLabel(msg))
         h=bar(feed)
         self.model=combo([*models,'Fixed K','Three phases'])
@@ -98,6 +121,8 @@ class Studio(QDialog):
         size=page('Vessel')
         size.addWidget(QLabel('Uses orientation, K, level, surge and margins from the main window. Enter outlet densities at the solved conditions.'))
         fields(size,[('Vapor kg/m³',3),('Liquid 1 kg/m³',800),('Liquid 2 kg/m³',1000),('Existing diameter m',1),('Existing length or height m',4),('Droplet μm',10),('Gas viscosity Pa s',.000018)])
+        button(size,'Estimate outlet densities from flash',lambda:self.run(estimate=True))
+        size.addWidget(QLabel('Estimates use ideal gas and additive saturated-liquid volumes from VDI. Verify before sizing.'))
         button(size,'Size from flash and rate existing vessel',lambda:self.run(True))
         size.addWidget(QLabel('Three-phase sizing combines liquid holdup using the lighter density for vapor capacity. Check interface separation separately.'))
         size.addStretch()
@@ -138,6 +163,35 @@ class Studio(QDialog):
         page('Last calculation').addWidget(self.output)
         self.load()
         add(self.steps,['Flash',368,1])
+
+    def inspect(self,cas):
+        p=catalog.properties(cas)
+        units={'Tc':'K','Pc':'bar','Vc':'m³/mol','Tb':'K','Tm':'K','Tt':'K','Pt':'Pa','Tmin':'K','Tmax':'K'}
+        lines=['CAS '+cas+' • chemicals 1.3.3','Tc, Pc, Vc and ω are critical data and acentric factor.',
+               'Tb boiling, Tm melting, Tt and Pt triple point.',
+               'Hf and Gf are formation values. S0 is standard entropy.',
+               'g, l and s denote gas, liquid and solid.',
+               'Antoine A, B, C use °C and mmHg. Limits in K.',
+               'Cp values are reference constants. Blank means unavailable.','']
+        for k,v in sorted(p.items()):
+            if k=="Joback":
+                lines.append("Estimated gas Cp polynomial available")
+                continue
+            if k=='VDI':
+                lines.append('VDI saturated liquid density correlation available')
+                continue
+            unit=units.get(k,'')
+            if k.startswith(('H','G','Joback Hvap')) and 'source' not in k:unit='J/mol'
+            if k.startswith(('Cp','S0')) and 'source' not in k:unit='J/mol/K'
+            lines.append(f'{k}    {v} {unit}')
+        if not p:lines.append('Identity only. Supply properties manually.')
+        dialog=QDialog(self)
+        dialog.setWindowTitle('Property sources and reference values')
+        dialog.resize(620,600)
+        view=QTextBrowser()
+        view.setPlainText('\n'.join(lines))
+        QVBoxLayout(dialog).addWidget(view)
+        dialog.exec()
 
     def draw(self,*args):
         scene=QGraphicsScene(self.diagram)
@@ -186,9 +240,17 @@ class Studio(QDialog):
     def args(self):
         rows=[]
         for row in read(self.grid):
-            a=[float(v or 0) for v in row[1:]]
+            a=[float(v or 0) for v in row[1:15]]
             check(row[0] and ' ' not in row[0] and np.isfinite(a).all() and min(a[:2])>0,'Use unique names without spaces and positive flow and MW')
-            if self.model.currentIndex()<len(models):check(all(row[3:11]),'Complete property columns A through ω')
+            m=self.model.currentIndex()
+            if m<4:
+                check(all(row[3:6]) and a[3]>0,'Missing Antoine data for '+row[0]+'. Try a cubic model if critical data exist.')
+                if not row[8]:
+                    check(a[13]>0,'Supply Tc or Antoine upper limit for '+row[0])
+                    a[7]=a[13]+1
+            elif m<len(models):
+                check(all(row[8:11]) and min(a[7:9])>0,'Missing Tc, Pc or ω for '+row[0])
+            check((a[12]==a[13]==0) or 0<a[12]<a[13],'Check temperature limits')
             rows.append([row[0],*a])
         check(len(rows)>=2 and len(set(r[0] for r in rows))==len(rows),'Provide at least two unique components')
         t,p,ti,q,target=[float(w.text()) for w in list(self.fields.values())[:5]]
@@ -200,7 +262,7 @@ class Studio(QDialog):
         check(m in models,'Choose a temperature-dependent model')
         self.show_result(train(rows,m,a,ti,q,[(k,float(t),float(p)) for k,t,p in read(self.steps)],float(self.fields['Final stream recycle fraction'].text())))
 
-    def run(self,size=False):
+    def run(self,size=False,estimate=False):
         args=self.args()
         rows,m,a,t,p,mode=args[:6]
         f,mw=np.array([r[1:3] for r in rows]).T
@@ -209,7 +271,7 @@ class Studio(QDialog):
         u=z*0
         if m=='Three phases':
             check(mode=='TP','Fixed partition data support TP only')
-            b,x,y,h,u=three(z,*np.array([r[11:] for r in rows]).T)
+            b,x,y,h,u=three(z,*np.array([r[11:13] for r in rows]).T)
             duty=None
         else:t,b,x,y,duty=solve(*args)
         V,L,H=sum(f)*np.array([b,1-b-h,h])
@@ -219,6 +281,23 @@ class Studio(QDialog):
         if duty is not None:msg+=f'Estimated duty {duty:.6g} kW (+ heating)\n'
         msg+='Component   vapor / liquid 1 / liquid 2   (kmol/h)\n'
         for r,v,l,j in zip(rows,V*y,L*x,H*u):msg+=f'{r[0]}   {v:.7g} / {l:.7g} / {j:.7g}\n'
+        if duty is None:msg+='Duty unavailable for fixed ratios or incomplete energy data.\n'
+        if estimate:
+            check(V>0 and L>0,'Both liquid and vapor are required')
+            check(m not in models[4:],'For cubic EOS use verified phase densities')
+            densities=[]
+            for row in read(self.grid):
+                data=catalog.properties(row[15])
+                check('VDI' in data,'Missing saturated density data for '+row[0])
+                tc,rhoc,a1,a2,a3,a4=data['VDI']
+                check(data.get('Tm',0)<t<tc,'Check saturation range for '+row[0])
+                tau=1-t/tc
+                densities.append(rhoc+a1*tau**.35+a2*tau**(2/3)+a3*tau+a4*tau**(4/3))
+            check(min(densities)>0,'Invalid saturated density')
+            self.fields['Vapor kg/m³'].setText(str(p*1e5*(y@mw)/(8314.462618*t)))
+            for key,frac in [('Liquid 1 kg/m³',x),('Liquid 2 kg/m³',u)]:
+                if sum(frac)>0:self.fields[key].setText(str((frac@mw)/(frac@(mw/densities))))
+            return
         if size:
             rv,rl,rh,D,A,d,mu=[float(w.text()) for w in list(self.fields.values())[6:13]]
             check(min(rv,rl,rh)>0 and V>0 and L>0,'Enter positive densities and a two- or three-phase state')
@@ -263,6 +342,12 @@ class Studio(QDialog):
 
     def smoke(self):
         assert catalog.search('water')
+        self.grid.setRowCount(0)
+        for cas in ['71-43-2','108-88-3']:
+            add(self.grid,catalog.feed_row(catalog.search(cas)[0]))
+        self.model.setCurrentIndex(4)
+        self.run()
+        self.model.setCurrentIndex(0)
         for i in range(4):
             self.preset.setCurrentIndex(i)
             self.load()

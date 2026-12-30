@@ -32,6 +32,21 @@ def enrich(db,root):
     for r in records('Density','VDI PPDS Density of Saturated Liquids'):
         vals=[number(r[k]) for k in ['Tc','rhoc','A','B','C','D']]
         if None not in vals:tables[r['CAS']]['VDI']=vals
+    for r in records('Misc','joback_predictions'):
+        raw=r['CAS']
+        cas=raw[:-3]+'-'+raw[-3:-1]+'-'+raw[-1] if raw.isdigit() else raw
+        poly=[number(r['Cpg'+str(i)]) for i in range(4)]
+        if None not in poly:tables[cas]['Joback']=poly
+        val=number(r['Hvap'])
+        if val and val>0:tables[cas]['Joback HvapTb estimate']=val
+    for r in records('Heat Capacity','Zabransky'):
+        cas=r['CASRN']
+        t=298.15
+        if 'Cpl' in tables[cas] or not (number(r['Tmin']) or 1e8)<=t<=(number(r['Tmax']) or 0):continue
+        poly=[number(r['A'+str(i)+'-spline']) for i in range(1,5)]
+        if None not in poly and any(poly):
+            cp=8.314462618*sum(a*(t/100)**i for i,a in enumerate(poly))
+            if cp>0:tables[cas].update(Cpl=cp,**{'Cpl source':'Zabransky spline at 298.15 K'})
     db.execute("CREATE TABLE props(cas TEXT PRIMARY KEY, data TEXT, flags TEXT)")
     counts=Counter()
     for (cas,) in db.execute('SELECT cas FROM compounds'):
@@ -49,8 +64,10 @@ def enrich(db,root):
         if 'A' in p:flags.append('Antoine')
         if all(k in p for k in ['Tc','Pc','omega']):flags.append('EOS')
         if p.get('Cpl',0)>0 and (p.get('Hvap298',0)>0 or p.get('HvapTb',0)>0):flags.append('Heat')
+        if 'Joback' in p:flags.append('Joback')
+        if 'EOS' in flags and ('Joback' in p or 'Cpl' in p or 'Cpg' in p):counts['EOS + Cp input']+=1
         counts.update(flags)
-        counts['all three']+=len(flags)==3
+        counts['all three']+=all(f in flags for f in ['Antoine','Heat','EOS'])
         counts['any']+=1
         db.execute('INSERT INTO props VALUES (?,?,?)',(cas,json.dumps(p,allow_nan=False),' '.join(flags)))
     print('Property coverage',dict(counts))

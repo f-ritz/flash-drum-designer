@@ -14,6 +14,7 @@ def norm(x):
     return x/sum(x)
 class Fluid:
     def __init__(self,p,names):
+        self.bounds=[]
         self.m=p['Model']
         self.P=p['Pressure']
         db={r[0]:r[1:] for r in map(str.split,p['Properties'].splitlines()) if r}
@@ -56,6 +57,7 @@ class Fluid:
             v=gas_state(self.m,T,self.P,y,self.props)
             check(v.z-l.z>1e-5,'No distinct cubic liquid and vapor roots at trial state')
             return l.phi/v.phi
+        check(all(lo<=T<=hi for lo,hi in self.bounds),"Temperature outside vapor pressure fit. Check property ranges or use a cubic EOS.")
         return self.gamma(x)*10**(self.A-self.B/(T-273.15+self.C))*.00133322368/self.P
     def flash(self,T,z):
         K=np.exp(np.log(self.data[:,6]/self.P)+5.373*(1+self.data[:,7])*(1-self.data[:,5]/T)) if self.cubic else self.K(T,z,z)
@@ -78,7 +80,7 @@ class Fluid:
                 else:y=norm(u)
             raise ValueError('Incipient composition did not converge')
         prev=None
-        for t in np.linspace(max(180,280-min(self.C)),min(self.data[:,5])-.1,125):
+        for t in np.linspace(max([60 if self.cubic else 274-min(self.C)]+([] if self.cubic else [b[0] for b in self.bounds])),min([min(self.data[:,5])-.1]+([] if self.cubic else [b[1] for b in self.bounds])),125):
             try:v=f(t)
             except ValueError:prev=None;continue
             if prev and v*prev[1]<=0:return brentq(f,prev[0],t)
