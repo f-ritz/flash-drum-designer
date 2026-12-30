@@ -1,0 +1,24 @@
+name: Inspect property sources
+on:
+  workflow_dispatch:
+  push:
+    paths: [.github/workflows/catalog.yml]
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install chemicals==1.3.3
+      - shell: python
+        run: |
+          import chemicals as c
+          from pathlib import Path
+          for f in Path(c.__file__).parent.glob('*/*'):
+              if f.suffix=='.tsv' and f.parent.name in ('Identifiers','Phase Change','Vapor Pressure','Heat Capacity','Density','Critical Properties'):
+                  with f.open(encoding='utf8') as fp:print('DATA',f.name,fp.readline().strip()[:130],fp.readline().strip()[:105])
+          for k in 'Tc Pc Vc omega Tb Tm Tt Pt Hfus Hfg Hfl Hfs S0g flash_basic Hvap_method'.split():
+              if hasattr(c,k) and k!='flash_basic':print('FUNC',k,getattr(c,k)('64-17-5'))
